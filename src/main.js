@@ -7,6 +7,7 @@ const { buildDomExtractionScript, mergeAndProcessMedia, IMG_EXT_REGEX, VID_EXT_R
 // Any login cookies/storage are never written to disk and are wiped automatically on app quit.
 const CRAWLER_PARTITION = 'omnipull-crawler';
 const ICON_PATH = path.join(__dirname, '..', 'build', 'icon.png');
+const GITHUB_REPO = 'damienwilde/OmniPull';
 
 let mainWindow = null;
 let lastCrawledUrl = '';
@@ -190,13 +191,85 @@ function getUniqueFilePath(folderPath, baseName, ext) {
 
 // --- IPC Handlers ---
 
+function compareSemver(a, b) {
+  const pa = String(a || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+function pickBestReleaseAsset(assets) {
+  if (!Array.isArray(assets) || assets.length === 0) return '';
+  const names = assets.map((a) => ({ name: (a.name || '').toLowerCase(), url: a.browser_download_url || '' }));
+
+  if (process.platform === 'darwin') {
+    const armDmg = names.find((a) => a.name.endsWith('.dmg') && a.name.includes('arm64'));
+    const intelDmg = names.find((a) => a.name.endsWith('.dmg') && !a.name.includes('arm64'));
+    const chosen = process.arch === 'arm64' ? (armDmg || intelDmg) : (intelDmg || armDmg);
+    if (chosen) return chosen.url;
+  } else if (process.platform === 'win32') {
+    const setupExe = names.find((a) => a.name.endsWith('.exe') && a.name.includes('setup'));
+    const anyExe = names.find((a) => a.name.endsWith('.exe'));
+    const chosen = setupExe || anyExe;
+    if (chosen) return chosen.url;
+  }
+  return '';
+}
+
 ipcMain.handle('get-settings', () => {
   const settings = loadSettings();
   return {
     ...settings,
+    version: app.getVersion(),
     platform: process.platform,
     arch: process.arch
   };
+});
+
+ipcMain.handle('check-for-updates', async () => {
+  const currentVersion = app.getVersion();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+      headers: {
+        'Accept': 'application/vnd.github+json',
+        'User-Agent': `OmniPull/${currentVersion}`
+      },
+      signal: controller.signal
+    });
+    if (!res.ok) {
+      return { currentVersion, updateAvailable: false, error: res.status === 404 ? 'No releases published yet' : `HTTP ${res.status}` };
+    }
+    const release = await res.json();
+    const latestVersion = String(release.tag_name || '').replace(/^v/i, '');
+    const updateAvailable = Boolean(latestVersion) && compareSemver(latestVersion, currentVersion) > 0;
+    const downloadUrl = pickBestReleaseAsset(release.assets) || release.html_url || `https://github.com/${GITHUB_REPO}/releases/latest`;
+
+    return {
+      currentVersion,
+      latestVersion,
+      updateAvailable,
+      downloadUrl,
+      releaseUrl: release.html_url || `https://github.com/${GITHUB_REPO}/releases/latest`
+    };
+  } catch (err) {
+    return { currentVersion, updateAvailable: false, error: err.message };
+  } finally {
+    clearTimeout(timer);
+  }
+});
+
+ipcMain.handle('open-external', async (_event, url) => {
+  if (typeof url === 'string' && /^https:\/\/(github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)\//i.test(url)) {
+    await shell.openExternal(url);
+    return { ok: true };
+  }
+  return { ok: false };
 });
 
 ipcMain.handle('get-session-status', async () => {

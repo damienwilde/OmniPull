@@ -37,6 +37,14 @@ const minWidthVal = document.getElementById('min-width-val');
 const highestResCheckbox = document.getElementById('highest-res-checkbox');
 const autoScrollCheckbox = document.getElementById('autoscroll-checkbox');
 const throttleSelect = document.getElementById('throttle-select');
+const appVersionLabel = document.getElementById('app-version-label');
+const checkUpdatesBtn = document.getElementById('check-updates-btn');
+
+const updateBanner = document.getElementById('update-banner');
+const updateBannerText = document.getElementById('update-banner-text');
+const updateDownloadBtn = document.getElementById('update-download-btn');
+const updateDismissBtn = document.getElementById('update-dismiss-btn');
+let pendingUpdateUrl = '';
 
 let activeMinResolution = 0;
 
@@ -88,14 +96,41 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupEventListeners();
   await initSettings();
   await refreshSessionStatus();
+  setTimeout(() => runUpdateCheck(true), 2500);
 });
 
 async function initSettings() {
   const settings = await window.omniPull.getSettings();
   setDownloadFolderUI(settings.downloadDir);
+  if (settings.version && appVersionLabel) {
+    appVersionLabel.textContent = `OmniPull v${settings.version}`;
+  }
 
   if (settings.platform === 'darwin') {
     topBar.classList.add('is-mac');
+  }
+}
+
+async function runUpdateCheck(silent = false) {
+  if (!silent) {
+    checkUpdatesBtn.textContent = 'Checking…';
+  }
+  const info = await window.omniPull.checkForUpdates();
+  if (!silent) {
+    checkUpdatesBtn.textContent = 'Check for updates';
+  }
+
+  if (info.updateAvailable) {
+    pendingUpdateUrl = info.downloadUrl || info.releaseUrl;
+    updateBannerText.textContent = `OmniPull v${info.latestVersion} is available (you have v${info.currentVersion}).`;
+    updateBanner.classList.remove('hidden');
+  } else if (!silent) {
+    closePopovers();
+    if (info.error && !info.error.includes('No releases')) {
+      showToast(`Could not check for updates (${info.error})`, { type: 'error' });
+    } else {
+      showToast(`You're up to date (v${info.currentVersion}).`, { type: 'success' });
+    }
   }
 }
 
@@ -261,6 +296,15 @@ function setupEventListeners() {
   downloadSelectedBtn.addEventListener('click', () => {
     const toDownload = filteredItems.filter((item) => selectedUrls.has(item.url));
     downloadBatch(toDownload);
+  });
+
+  // Update banner & manual check
+  checkUpdatesBtn.addEventListener('click', () => runUpdateCheck(false));
+  updateDownloadBtn.addEventListener('click', () => {
+    if (pendingUpdateUrl) window.omniPull.openExternal(pendingUpdateUrl);
+  });
+  updateDismissBtn.addEventListener('click', () => {
+    updateBanner.classList.add('hidden');
   });
 
   // Toast controls

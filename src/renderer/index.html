@@ -66,6 +66,15 @@
       </div>
     </header>
 
+    <!-- Update Notification Banner -->
+    <div id="update-banner" class="update-banner hidden">
+      <span id="update-banner-text">A new version of OmniPull is available.</span>
+      <div class="update-banner-actions">
+        <button id="update-download-btn" class="primary-btn">Download Update</button>
+        <button id="update-dismiss-btn" class="toast-close" title="Dismiss">✕</button>
+      </div>
+    </div>
+
     <!-- Single Airy Filter Bar -->
     <section class="toolbar">
       <div class="segmented-control" id="media-type-tabs">
@@ -162,6 +171,13 @@
                 <option value="polite">Polite (2 parallel, 350ms pause)</option>
                 <option value="gentle">Gentle (1 at a time, 800ms pause)</option>
               </select>
+            </div>
+
+            <div class="popover-divider"></div>
+
+            <div class="popover-header-row">
+              <span class="field-label" id="app-version-label">OmniPull v1.0.0</span>
+              <button id="check-updates-btn" class="link-btn">Check for updates</button>
             </div>
           </div>
         </div>

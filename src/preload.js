@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('omniPull', {
   getSettings: () => ipcRenderer.invoke('get-settings'),
+  checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
+  openExternal: (url) => ipcRenderer.invoke('open-external', url),
   getSessionStatus: () => ipcRenderer.invoke('get-session-status'),
   clearSession: () => ipcRenderer.invoke('clear-session'),
   selectFolder: () => ipcRenderer.invoke('select-folder'),
