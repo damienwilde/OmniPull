@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OmniPull - Smart Image Extractor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="logo-area">
+        <div class="logo-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+        </div>
+        <h1>OmniPull</h1>
+      </div>
+      <div class="header-actions">
+        <button id="theme-toggle" class="icon-btn" title="Toggle theme">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Controls Panel -->
+    <section class="controls-panel">
+      <!-- Search & Sorting -->
+      <div class="search-sort-row">
+        <div class="search-box">
+          <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" id="search-input" placeholder="Search by name, extension, alt text...">
+        </div>
+        <select id="sort-select" class="custom-select">
+          <option value="size-desc">Largest First</option>
+          <option value="size-asc">Smallest First</option>
+          <option value="name-asc">Name A-Z</option>
+        </select>
+      </div>
+
+      <!-- Filters -->
+      <div class="filter-row">
+        <div class="slider-container">
+          <div class="slider-labels">
+            <span>Min Width: <span id="min-width-val">0</span>px</span>
+          </div>
+          <input type="range" id="min-width-range" min="0" max="1200" step="50" value="0">
+        </div>
+        <div class="filter-tags" id="format-filters">
+          <button class="filter-tag active" data-format="all">All</button>
+          <button class="filter-tag" data-format="jpg">JPG</button>
+          <button class="filter-tag" data-format="png">PNG</button>
+          <button class="filter-tag" data-format="webp">WEBP</button>
+          <button class="filter-tag" data-format="svg">SVG</button>
+          <button class="filter-tag" data-format="video">Videos</button>
+        </div>
+      </div>
+
+      <!-- Selection & Actions -->
+      <div class="action-row">
+        <label class="checkbox-container">
+          <input type="checkbox" id="select-all-checkbox">
+          <span class="checkmark"></span>
+          <span class="label-text">Select All (<span id="visible-count">0</span>)</span>
+        </label>
+        
+        <button id="download-selected-btn" class="primary-btn disabled" disabled>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Download (<span id="selected-count">0</span>)</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Images List/Grid -->
+    <main class="images-container">
+      <div id="loader" class="loader-overlay">
+        <div class="spinner"></div>
+        <p>Scanning active tab for images...</p>
+      </div>
+      <div id="empty-state" class="empty-state hidden">
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+        <p>No images found matching your filters.</p>
+      </div>
+      <div id="images-grid" class="images-grid"></div>
+    </main>
+
+    <!-- Footer Status -->
+    <footer class="app-footer">
+      <div>Found: <span id="total-count">0</span> images</div>
+      <div id="status-message"></div>
+    </footer>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

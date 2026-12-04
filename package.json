@@ -1,0 +1,71 @@
+{
+  "name": "omnipull",
+  "version": "1.0.0",
+  "description": "Cross-platform desktop app to crawl websites and extract highest-resolution images and videos.",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:mac": "electron-builder --mac --arm64 --x64",
+    "build:win": "electron-builder --win --arm64 --x64",
+    "build:win-arm64": "electron-builder --win --arm64",
+    "build:win-x64": "electron-builder --win --x64",
+    "build:all": "electron-builder --mac --win --arm64 --x64"
+  },
+  "keywords": [
+    "electron",
+    "image-extractor",
+    "video-extractor",
+    "crawler",
+    "media-downloader"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.omnipull.app",
+    "productName": "OmniPull",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "build/icon.svg",
+      "package.json"
+    ],
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.utilities",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["arm64", "x64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["arm64", "x64"]
+        }
+      ]
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["arm64", "x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["arm64", "x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

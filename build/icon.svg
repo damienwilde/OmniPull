@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Vibrant diagonal gradient matching portfolio aesthetic (cyan-blue to electric indigo) -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="52%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+
+    <!-- Subtle top sheen -->
+    <linearGradient id="sheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.0"/>
+    </linearGradient>
+
+    <!-- Soft drop shadow for the white glyph -->
+    <filter id="glyphShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#0F172A" flood-opacity="0.22"/>
+    </filter>
+
+    <!-- Negative-space cutout mask for the downward pull arrow inside the main rounded card -->
+    <mask id="cardCutout">
+      <rect x="0" y="0" width="1024" height="1024" fill="white"/>
+      <!-- Downward pull arrow shaft connected smoothly into the chevron -->
+      <rect x="472" y="432" width="80" height="252" rx="34" fill="black"/>
+      <!-- Downward chevron head -->
+      <path d="M366 566 L512 710 L658 566" fill="none" stroke="black" stroke-width="76" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+
+  <!-- macOS-style squircle background -->
+  <rect x="44" y="44" width="936" height="936" rx="216" ry="216" fill="url(#bgGrad)"/>
+  <rect x="44" y="44" width="936" height="936" rx="216" ry="216" fill="url(#sheen)"/>
+  <rect x="52" y="52" width="920" height="920" rx="208" ry="208" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="8"/>
+
+  <!-- Stacked-cards motif matching existing portfolio icons -->
+  <g filter="url(#glyphShadow)">
+    <!-- Top thin card -->
+    <rect x="366" y="218" width="292" height="44" rx="22" fill="#FFFFFF" fill-opacity="0.96"/>
+    <!-- Middle thin card -->
+    <rect x="294" y="286" width="436" height="50" rx="25" fill="#FFFFFF" fill-opacity="0.98"/>
+    <!-- Main front card with clean negative-space pull arrow cutout -->
+    <rect x="220" y="362" width="584" height="440" rx="74" fill="#FFFFFF" mask="url(#cardCutout)"/>
+  </g>
+</svg>

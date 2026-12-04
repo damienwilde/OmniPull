@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "OmniPull - Smart Image Extractor",
+  "version": "1.0",
+  "description": "Finds, filters, and downloads high-resolution images from any webpage.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "downloads"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Extract Images"
+  }
+}

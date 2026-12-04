@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data: blob:; media-src * data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self';">
+  <title>OmniPull</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Clean Top Bar -->
+    <header class="top-bar" id="top-bar">
+      <div class="brand">
+        <img src="../../build/icon.svg" alt="OmniPull Logo" class="brand-logo">
+        <span class="brand-name">OmniPull</span>
+      </div>
+
+      <form id="crawl-form" class="url-bar-form">
+        <div class="url-input-wrap">
+          <svg class="url-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="2" y1="12" x2="22" y2="12"/>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+          </svg>
+          <input
+            type="text"
+            id="url-input"
+            placeholder="Paste a website or direct image/video URL…"
+            autocomplete="off"
+            spellcheck="false"
+          >
+        </div>
+
+        <button type="submit" id="crawl-btn" class="primary-btn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <span id="crawl-btn-label">Crawl</span>
+        </button>
+      </form>
+
+      <div class="header-actions">
+        <!-- Session / Login Popover Anchor -->
+        <div class="popover-anchor">
+          <button id="session-menu-btn" class="icon-btn" title="Temporary Site Login & Session">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+            <span id="session-dot" class="status-dot hidden"></span>
+          </button>
+
+          <div id="session-popover" class="popover popover-right hidden">
+            <div class="popover-title">Temporary Site Session</div>
+            <p class="popover-note">Sessions stay in memory only and are wiped automatically when OmniPull closes.</p>
+            <div class="popover-actions-col">
+              <button id="login-btn" class="secondary-btn full-width">Sign in to pasted URL…</button>
+              <button id="clear-session-btn" class="ghost-danger-btn full-width hidden">Clear Active Session</button>
+            </div>
+          </div>
+        </div>
+
+        <button id="theme-toggle" class="icon-btn" title="Toggle dark/light theme"></button>
+      </div>
+    </header>
+
+    <!-- Single Airy Filter Bar -->
+    <section class="toolbar">
+      <div class="segmented-control" id="media-type-tabs">
+        <button class="seg-btn active" data-type="all">All</button>
+        <button class="seg-btn" data-type="images">Images</button>
+        <button class="seg-btn" data-type="video">Videos</button>
+      </div>
+
+      <div class="search-box">
+        <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"/>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        <input type="text" id="search-input" placeholder="Search filename, format, or 4K / FHD…">
+      </div>
+
+      <div class="toolbar-right">
+        <select id="sort-select" class="custom-select" title="Sort results">
+          <option value="size-desc">Largest First</option>
+          <option value="bytes-desc">Largest File Size</option>
+          <option value="size-asc">Smallest First</option>
+          <option value="name-asc">Name A–Z</option>
+        </select>
+
+        <!-- Filters Popover Anchor -->
+        <div class="popover-anchor">
+          <button id="filters-menu-btn" class="secondary-btn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4" y1="21" x2="4" y2="14"/>
+              <line x1="4" y1="10" x2="4" y2="3"/>
+              <line x1="12" y1="21" x2="12" y2="12"/>
+              <line x1="12" y1="8" x2="12" y2="3"/>
+              <line x1="20" y1="21" x2="20" y2="16"/>
+              <line x1="20" y1="12" x2="20" y2="3"/>
+              <line x1="1" y1="14" x2="7" y2="14"/>
+              <line x1="9" y1="8" x2="15" y2="8"/>
+              <line x1="17" y1="16" x2="23" y2="16"/>
+            </svg>
+            <span>Filters</span>
+            <span id="filter-badge" class="inline-badge hidden">1</span>
+          </button>
+
+          <div id="filters-popover" class="popover popover-right popover-wide hidden">
+            <div class="popover-header-row">
+              <span class="popover-title">Filters &amp; Crawl Options</span>
+              <button id="reset-filters-btn" class="link-btn">Reset</button>
+            </div>
+
+            <div class="popover-field">
+              <label class="field-label" for="format-select">Specific Format</label>
+              <select id="format-select" class="custom-select full-width">
+                <option value="all">Any Format</option>
+                <option value="jpg">JPG / JPEG</option>
+                <option value="png">PNG</option>
+                <option value="webp">WEBP</option>
+                <option value="svg">SVG</option>
+                <option value="gif">GIF</option>
+                <option value="mp4">MP4</option>
+                <option value="webm">WEBM</option>
+              </select>
+            </div>
+
+            <div class="popover-field">
+              <div class="field-label-row">
+                <span class="field-label">Resolution</span>
+                <strong id="min-width-val">Any</strong>
+              </div>
+              <div class="res-presets" id="res-presets">
+                <button type="button" class="res-chip active" data-min="0">Any</button>
+                <button type="button" class="res-chip" data-min="1280" title="1280px+ (HD / 720p)">HD</button>
+                <button type="button" class="res-chip" data-min="1920" title="1920px+ (Full HD / 1080p)">FHD</button>
+                <button type="button" class="res-chip" data-min="2560" title="2560px+ (QHD / 2K)">2K</button>
+                <button type="button" class="res-chip" data-min="3840" title="3840px+ (Ultra HD / 4K)">4K+</button>
+              </div>
+              <input type="range" id="min-width-range" min="0" max="4000" step="100" value="0" class="range-input">
+            </div>
+
+            <div class="popover-divider"></div>
+
+            <label class="switch-row" title="Hides lower-resolution copies of the same image or video, keeping only the highest-resolution version">
+              <span>Don't show duplicates</span>
+              <input type="checkbox" id="highest-res-checkbox" checked>
+            </label>
+
+            <label class="switch-row">
+              <span>Auto-scroll for lazy media</span>
+              <input type="checkbox" id="autoscroll-checkbox" checked>
+            </label>
+
+            <div class="popover-field">
+              <label class="field-label" for="throttle-select">Download Speed</label>
+              <select id="throttle-select" class="custom-select full-width" title="Use Polite or Gentle mode if a site rate-limits downloads (HTTP 429)">
+                <option value="normal">Normal (4 parallel)</option>
+                <option value="polite">Polite (2 parallel, 350ms pause)</option>
+                <option value="gentle">Gentle (1 at a time, 800ms pause)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Open Media Grid Stage -->
+    <main class="media-stage">
+      <div id="loader" class="state-overlay hidden">
+        <div class="spinner"></div>
+        <p id="loader-text">Crawling page for high-resolution media…</p>
+      </div>
+
+      <div id="empty-state" class="state-overlay">
+        <img src="../../build/icon.svg" alt="" class="empty-logo">
+        <h2 id="empty-title">Paste a link above to start crawling</h2>
+        <p id="empty-subtitle">OmniPull renders the page, detects network media streams, and isolates the highest-resolution images and videos.</p>
+      </div>
+
+      <div id="media-grid" class="media-grid"></div>
+    </main>
+
+    <!-- Unified Bottom Action Dock -->
+    <footer class="action-dock">
+      <div class="dock-left">
+        <label class="checkbox-container">
+          <input type="checkbox" id="select-all-checkbox">
+          <span class="checkmark"></span>
+          <span class="label-text">Select All (<span id="visible-count">0</span>)</span>
+        </label>
+
+        <button id="clear-selected-btn" class="link-btn hidden" title="Deselect all selected files">Clear selected</button>
+
+        <span class="divider">•</span>
+        <span id="status-message" class="status-text">Ready</span>
+      </div>
+
+      <div class="dock-right">
+        <div id="download-progress-wrap" class="progress-wrap hidden">
+          <div class="progress-track">
+            <div id="download-progress-bar" class="progress-fill"></div>
+          </div>
+          <span id="download-progress-text" class="progress-text">0 / 0</span>
+        </div>
+
+        <div class="folder-pill-group">
+          <button id="choose-folder-btn" class="folder-pill" title="Click to change destination folder">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+            </svg>
+            <span id="folder-name-display">OmniPull</span>
+          </button>
+          <button id="open-folder-btn" class="icon-btn icon-btn-sm" title="Reveal folder in Finder / Explorer">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+              <polyline points="15 3 21 3 21 9"/>
+              <line x1="10" y1="14" x2="21" y2="3"/>
+            </svg>
+          </button>
+        </div>
+
+        <button id="download-selected-btn" class="primary-btn disabled" disabled>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span>Save Selected (<span id="selected-count">0</span>)</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Download / Status Toast -->
+  <div id="toast" class="toast hidden">
+    <span id="toast-message"></span>
+    <button id="toast-open-btn" class="toast-action hidden">Open Folder</button>
+    <button id="toast-close-btn" class="toast-close" title="Dismiss">✕</button>
+  </div>
+
+  <!-- Lightbox Preview Modal -->
+  <div id="lightbox" class="lightbox hidden">
+    <div class="lightbox-backdrop" id="lightbox-backdrop"></div>
+    <div class="lightbox-dialog">
+      <div class="lightbox-header">
+        <div class="lightbox-info">
+          <strong id="lightbox-name"></strong>
+          <span id="lightbox-meta"></span>
+        </div>
+        <div class="lightbox-actions">
+          <button id="lightbox-prev-btn" class="icon-btn" title="Previous (←)">‹</button>
+          <button id="lightbox-next-btn" class="icon-btn" title="Next (→)">›</button>
+          <button id="lightbox-zoom-btn" class="secondary-btn" title="Toggle between Fit and 100% actual pixel size">100% Size</button>
+          <button id="lightbox-select-btn" class="secondary-btn">Select</button>
+          <button id="lightbox-download-btn" class="primary-btn">Save File</button>
+          <button id="lightbox-close-btn" class="icon-btn" title="Close preview (Esc)">✕</button>
+        </div>
+      </div>
+      <div class="lightbox-content" id="lightbox-content"></div>
+      <div class="lightbox-url" id="lightbox-url"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
