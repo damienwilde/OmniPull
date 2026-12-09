@@ -42,6 +42,19 @@
       </form>
 
       <div class="header-actions">
+        <button id="queue-drawer-btn" class="secondary-btn" title="Open Video Download Queue">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="8" y1="6" x2="21" y2="6"/>
+            <line x1="8" y1="12" x2="21" y2="12"/>
+            <line x1="8" y1="18" x2="21" y2="18"/>
+            <line x1="3" y1="6" x2="3.01" y2="6"/>
+            <line x1="3" y1="12" x2="3.01" y2="12"/>
+            <line x1="3" y1="18" x2="3.01" y2="18"/>
+          </svg>
+          <span>Queue</span>
+          <span id="queue-count-badge" class="inline-badge hidden">0</span>
+        </button>
+
         <!-- Session / Login Popover Anchor -->
         <div class="popover-anchor">
           <button id="session-menu-btn" class="icon-btn" title="Temporary Site Login & Session">
@@ -159,6 +172,11 @@
               <input type="checkbox" id="highest-res-checkbox" checked>
             </label>
 
+            <label class="switch-row" title="Show or hide YouTube videos embedded inside crawled webpages">
+              <span>Include embedded YouTube</span>
+              <input type="checkbox" id="include-yt-embeds-checkbox" checked>
+            </label>
+
             <label class="switch-row">
               <span>Auto-scroll for lazy media</span>
               <input type="checkbox" id="autoscroll-checkbox" checked>
@@ -249,6 +267,95 @@
         </button>
       </div>
     </footer>
+  </div>
+
+  <!-- Video Queue Slide-Over Drawer -->
+  <div id="queue-drawer" class="queue-drawer hidden">
+    <div class="queue-backdrop" id="queue-backdrop"></div>
+    <aside class="queue-panel">
+      <div class="queue-header">
+        <div>
+          <h3>Video Queue</h3>
+          <span id="queue-subtitle" class="queue-subtitle">Sequential H.264 MP4 downloads</span>
+        </div>
+        <button id="queue-close-btn" class="icon-btn" title="Close queue">✕</button>
+      </div>
+
+      <div class="queue-add-box">
+        <textarea
+          id="queue-urls-input"
+          rows="3"
+          placeholder="Paste YouTube or video URLs (one per line)…"
+          spellcheck="false"
+        ></textarea>
+        <div class="queue-add-row">
+          <label class="queue-delay-wrap">
+            <span>Delay:</span>
+            <select id="queue-delay-select" class="custom-select">
+              <option value="5">5s</option>
+              <option value="10" selected>10s (Recommended)</option>
+              <option value="20">20s</option>
+              <option value="30">30s</option>
+            </select>
+          </label>
+          <button id="queue-add-btn" class="secondary-btn">Add Links</button>
+        </div>
+      </div>
+
+      <div class="queue-toolbar">
+        <button id="queue-start-btn" class="primary-btn">Start Queue</button>
+        <button id="queue-stop-btn" class="primary-btn danger hidden">Stop</button>
+        <button id="queue-clear-done-btn" class="link-btn">Clear done</button>
+      </div>
+
+      <div id="queue-list" class="queue-list">
+        <div class="queue-empty">No videos queued yet. Paste links above or click "+" on any YouTube video card.</div>
+      </div>
+
+      <div class="queue-footer">
+        <span class="queue-footer-label">Save to</span>
+        <div class="folder-pill-group">
+          <button id="queue-choose-folder-btn" class="folder-pill" title="Click to change destination folder">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+            </svg>
+            <span id="queue-folder-name-display">OmniPull</span>
+          </button>
+          <button id="queue-open-folder-btn" class="icon-btn icon-btn-sm" title="Open destination folder in Finder / Explorer">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+              <polyline points="15 3 21 3 21 9"/>
+              <line x1="10" y1="14" x2="21" y2="3"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Existing File Warning Modal -->
+  <div id="conflict-modal" class="conflict-modal hidden">
+    <div class="lightbox-backdrop" id="conflict-backdrop"></div>
+    <div class="conflict-dialog">
+      <div class="conflict-header">
+        <span class="conflict-icon">⚠️</span>
+        <h3 id="conflict-title">File already exists</h3>
+      </div>
+      <p id="conflict-desc" class="conflict-desc"></p>
+      <ul id="conflict-file-list" class="conflict-file-list"></ul>
+      <label id="conflict-apply-all-wrap" class="switch-row hidden">
+        <span>Apply to remaining items in queue</span>
+        <input type="checkbox" id="conflict-apply-all-checkbox">
+      </label>
+      <div class="conflict-actions">
+        <button id="conflict-cancel-btn" class="link-btn">Cancel</button>
+        <div class="conflict-actions-right">
+          <button id="conflict-skip-btn" class="secondary-btn">Skip existing</button>
+          <button id="conflict-rename-btn" class="secondary-btn">Keep both</button>
+          <button id="conflict-overwrite-btn" class="primary-btn">Overwrite</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Download / Status Toast -->

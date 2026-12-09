@@ -35,6 +35,7 @@ const resPresets = document.getElementById('res-presets');
 const minWidthRange = document.getElementById('min-width-range');
 const minWidthVal = document.getElementById('min-width-val');
 const highestResCheckbox = document.getElementById('highest-res-checkbox');
+const includeYtEmbedsCheckbox = document.getElementById('include-yt-embeds-checkbox');
 const autoScrollCheckbox = document.getElementById('autoscroll-checkbox');
 const throttleSelect = document.getElementById('throttle-select');
 const appVersionLabel = document.getElementById('app-version-label');
@@ -90,6 +91,42 @@ const toastOpenBtn = document.getElementById('toast-open-btn');
 const toastCloseBtn = document.getElementById('toast-close-btn');
 let toastTimer = null;
 
+// Conflict Warning Modal DOM
+const conflictModal = document.getElementById('conflict-modal');
+const conflictBackdrop = document.getElementById('conflict-backdrop');
+const conflictTitle = document.getElementById('conflict-title');
+const conflictDesc = document.getElementById('conflict-desc');
+const conflictFileList = document.getElementById('conflict-file-list');
+const conflictApplyAllWrap = document.getElementById('conflict-apply-all-wrap');
+const conflictApplyAllCheckbox = document.getElementById('conflict-apply-all-checkbox');
+const conflictCancelBtn = document.getElementById('conflict-cancel-btn');
+const conflictSkipBtn = document.getElementById('conflict-skip-btn');
+const conflictRenameBtn = document.getElementById('conflict-rename-btn');
+const conflictOverwriteBtn = document.getElementById('conflict-overwrite-btn');
+
+// Video Queue DOM & State
+const queueDrawerBtn = document.getElementById('queue-drawer-btn');
+const queueCountBadge = document.getElementById('queue-count-badge');
+const queueDrawer = document.getElementById('queue-drawer');
+const queueBackdrop = document.getElementById('queue-backdrop');
+const queueCloseBtn = document.getElementById('queue-close-btn');
+const queueSubtitle = document.getElementById('queue-subtitle');
+const queueUrlsInput = document.getElementById('queue-urls-input');
+const queueDelaySelect = document.getElementById('queue-delay-select');
+const queueAddBtn = document.getElementById('queue-add-btn');
+const queueStartBtn = document.getElementById('queue-start-btn');
+const queueStopBtn = document.getElementById('queue-stop-btn');
+const queueClearDoneBtn = document.getElementById('queue-clear-done-btn');
+const queueListEl = document.getElementById('queue-list');
+const queueChooseFolderBtn = document.getElementById('queue-choose-folder-btn');
+const queueFolderNameDisplay = document.getElementById('queue-folder-name-display');
+const queueOpenFolderBtn = document.getElementById('queue-open-folder-btn');
+
+let videoQueue = []; // { id, url, title, name, poster, status: 'pending'|'probing'|'downloading'|'done'|'error', percent, error, probedItem }
+let isQueueRunning = false;
+let stopQueueRequested = false;
+let queueIdCounter = 1;
+
 // Init
 document.addEventListener('DOMContentLoaded', async () => {
   initTheme();
@@ -140,6 +177,10 @@ function setDownloadFolderUI(fullPath) {
   const folderName = parts[parts.length - 1] || fullPath;
   folderNameDisplay.textContent = folderName;
   chooseFolderBtn.title = `Save to: ${fullPath} (click to change)`;
+  if (queueFolderNameDisplay) {
+    queueFolderNameDisplay.textContent = folderName;
+    queueChooseFolderBtn.title = `Save to: ${fullPath} (click to change)`;
+  }
 }
 
 async function refreshSessionStatus() {
@@ -255,6 +296,7 @@ function setupEventListeners() {
   sortSelect.addEventListener('change', applyFilters);
   formatSelect.addEventListener('change', applyFilters);
   highestResCheckbox.addEventListener('change', applyFilters);
+  includeYtEmbedsCheckbox.addEventListener('change', applyFilters);
 
   resPresets.addEventListener('click', (e) => {
     const chip = e.target.closest('.res-chip');
@@ -272,6 +314,7 @@ function setupEventListeners() {
     formatSelect.value = 'all';
     setMinResolution(0);
     highestResCheckbox.checked = true;
+    includeYtEmbedsCheckbox.checked = true;
     searchInput.value = '';
     applyFilters();
   });
@@ -296,6 +339,54 @@ function setupEventListeners() {
   downloadSelectedBtn.addEventListener('click', () => {
     const toDownload = filteredItems.filter((item) => selectedUrls.has(item.url));
     downloadBatch(toDownload);
+  });
+
+  // Video Queue Drawer events
+  queueDrawerBtn.addEventListener('click', () => {
+    closePopovers();
+    queueDrawer.classList.remove('hidden');
+  });
+  queueBackdrop.addEventListener('click', () => queueDrawer.classList.add('hidden'));
+  queueCloseBtn.addEventListener('click', () => queueDrawer.classList.add('hidden'));
+
+  queueAddBtn.addEventListener('click', () => {
+    const lines = queueUrlsInput.value
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => Boolean(l));
+    if (lines.length === 0) return;
+    addUrlsToQueue(lines);
+    queueUrlsInput.value = '';
+  });
+
+  queueStartBtn.addEventListener('click', runVideoQueue);
+  queueStopBtn.addEventListener('click', async () => {
+    stopQueueRequested = true;
+    await window.omniPull.cancelQueueDownload();
+  });
+  queueClearDoneBtn.addEventListener('click', () => {
+    videoQueue = videoQueue.filter((q) => q.status !== 'done');
+    renderQueue();
+  });
+
+  queueChooseFolderBtn.addEventListener('click', async () => {
+    const res = await window.omniPull.selectFolder();
+    if (!res.canceled && res.downloadDir) {
+      setDownloadFolderUI(res.downloadDir);
+      showStatus('Destination folder updated.');
+    }
+  });
+
+  queueOpenFolderBtn.addEventListener('click', () => {
+    window.omniPull.openFolder(currentDownloadDir);
+  });
+
+  window.omniPull.onQueueProgress(({ queueId, percent }) => {
+    const entry = videoQueue.find((q) => q.id === queueId);
+    if (!entry) return;
+    entry.percent = percent;
+    entry.statusText = `Downloading ${percent}%`;
+    renderQueue();
   });
 
   // Update banner & manual check
@@ -350,9 +441,14 @@ function setupEventListeners() {
 
   window.omniPull.onDownloadProgress((data) => {
     downloadProgressWrap.classList.remove('hidden');
-    const pct = data.total > 0 ? Math.round((data.completed / data.total) * 100) : 0;
-    downloadProgressBar.style.width = `${pct}%`;
-    downloadProgressText.textContent = `${data.completed} / ${data.total}`;
+    if (typeof data.percent === 'number') {
+      downloadProgressBar.style.width = `${data.percent}%`;
+      downloadProgressText.textContent = `${data.percent}%`;
+    } else {
+      const pct = data.total > 0 ? Math.round((data.completed / data.total) * 100) : 0;
+      downloadProgressBar.style.width = `${pct}%`;
+      downloadProgressText.textContent = `${data.completed} / ${data.total}`;
+    }
   });
 }
 
@@ -385,14 +481,16 @@ async function startCrawl() {
     lastCrawledUrl = result.url;
     urlInput.value = result.url;
     allItems = result.items || [];
-    if (result.isDirectMedia && allItems.length === 1) {
+    if ((result.isDirectMedia || result.isYtDlp) && allItems.length > 0) {
       selectedUrls.add(allItems[0].url);
     }
     applyFilters();
     showStatus(
-      result.isDirectMedia
-        ? 'Loaded direct media file — ready to preview or save.'
-        : `Found ${allItems.length} items on ${result.pageTitle || result.url}`
+      result.isYtDlp
+        ? `Ready to save video: ${result.pageTitle || result.url}`
+        : result.isDirectMedia
+          ? 'Loaded direct media file — ready to preview or save.'
+          : `Found ${allItems.length} items on ${result.pageTitle || result.url}`
     );
   } catch (err) {
     allItems = [];
@@ -450,6 +548,7 @@ function updateFilterBadge() {
   if (formatSelect.value !== 'all') activeCount++;
   if (activeMinResolution > 0) activeCount++;
   if (!highestResCheckbox.checked) activeCount++;
+  if (!includeYtEmbedsCheckbox.checked) activeCount++;
 
   if (activeCount > 0) {
     const tierLabel = activeCount === 1 && activeMinResolution > 0
@@ -470,9 +569,11 @@ function applyFilters() {
   const sortBy = sortSelect.value;
   const specificFormat = formatSelect.value;
   const highestResOnly = highestResCheckbox.checked;
+  const includeYtEmbeds = includeYtEmbedsCheckbox.checked;
 
   filteredItems = allItems.filter((item) => {
     if (highestResOnly && !item.isBestVariant) return false;
+    if (!includeYtEmbeds && item.isEmbeddedYouTube) return false;
 
     if (currentMediaType === 'images' && item.isVideo) return false;
     if (currentMediaType === 'video' && !item.isVideo) return false;
@@ -593,7 +694,7 @@ function renderGrid() {
     if (item.isVideo) {
       const vidBadge = document.createElement('span');
       vidBadge.className = 'badge-pill video-pill';
-      vidBadge.textContent = '▶ VIDEO';
+      vidBadge.textContent = item.isEmbeddedYouTube ? '▶ YT EMBED' : '▶ VIDEO';
       badges.appendChild(vidBadge);
     }
 
@@ -607,7 +708,12 @@ function renderGrid() {
       : item.hintWidth > 0 ? `~${item.hintWidth}px` : 'Loading…';
 
     let mediaEl;
-    if (item.isVideo) {
+    if (item.sourceType === 'yt-dlp') {
+      mediaEl = document.createElement('img');
+      mediaEl.src = item.poster || '../../build/icon.svg';
+      mediaEl.loading = 'lazy';
+      mediaEl.alt = item.alt || item.name;
+    } else if (item.isVideo) {
       mediaEl = document.createElement('video');
       mediaEl.src = item.url;
       mediaEl.preload = 'metadata';
@@ -679,6 +785,19 @@ function renderGrid() {
       downloadBatch([item]);
     });
 
+    if (item.sourceType === 'yt-dlp') {
+      const addQueueBtn = document.createElement('button');
+      addQueueBtn.className = 'card-mini-btn';
+      addQueueBtn.title = 'Add to Video Queue';
+      addQueueBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
+      addQueueBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        addUrlsToQueue([item.url], item);
+        showToast('Added video to Queue', { type: 'success' });
+      });
+      btnGroup.appendChild(addQueueBtn);
+    }
+
     btnGroup.appendChild(previewBtn);
     btnGroup.appendChild(dlBtn);
     metaRow.appendChild(typeAndSize);
@@ -730,9 +849,76 @@ function toggleCardSelection(url, selected, cardEl) {
   updateSelectionUI();
 }
 
+// Duplicate-File Conflict Prompt
+function promptFileConflict(existingFiles, { showApplyAll = false } = {}) {
+  return new Promise((resolve) => {
+    const folderLabel = folderNameDisplay.textContent || 'this folder';
+    const count = existingFiles.length;
+    conflictTitle.textContent = count === 1 ? 'File already exists' : `${count} files already exist`;
+    conflictDesc.textContent = count === 1
+      ? `This file is already in "${folderLabel}". What would you like to do?`
+      : `These files are already in "${folderLabel}". What would you like to do?`;
+
+    conflictFileList.innerHTML = '';
+    const preview = existingFiles.slice(0, 5);
+    preview.forEach((f) => {
+      const li = document.createElement('li');
+      li.textContent = f.name;
+      li.title = f.fullPath || f.name;
+      conflictFileList.appendChild(li);
+    });
+    if (count > 5) {
+      const more = document.createElement('li');
+      more.style.color = 'var(--text-secondary)';
+      more.textContent = `…and ${count - 5} more`;
+      conflictFileList.appendChild(more);
+    }
+
+    conflictApplyAllCheckbox.checked = false;
+    conflictApplyAllWrap.classList.toggle('hidden', !showApplyAll);
+    conflictModal.classList.remove('hidden');
+
+    const cleanup = (action) => {
+      conflictModal.classList.add('hidden');
+      conflictBackdrop.onclick = null;
+      conflictCancelBtn.onclick = null;
+      conflictSkipBtn.onclick = null;
+      conflictRenameBtn.onclick = null;
+      conflictOverwriteBtn.onclick = null;
+      resolve({ action, applyAll: conflictApplyAllCheckbox.checked });
+    };
+
+    conflictBackdrop.onclick = () => cleanup('cancel');
+    conflictCancelBtn.onclick = () => cleanup('cancel');
+    conflictSkipBtn.onclick = () => cleanup('skip');
+    conflictRenameBtn.onclick = () => cleanup('rename');
+    conflictOverwriteBtn.onclick = () => cleanup('overwrite');
+  });
+}
+
 // Downloads
 async function downloadBatch(items) {
   if (!items || items.length === 0) return;
+
+  const payloadItems = items.map((i) => ({
+    url: i.url,
+    name: i.name,
+    type: i.type,
+    sourceType: i.sourceType,
+    isEmbeddedYouTube: Boolean(i.isEmbeddedYouTube)
+  }));
+
+  let conflictMode = 'rename';
+  const check = await window.omniPull.checkExistingFiles({
+    items: payloadItems,
+    folderPath: currentDownloadDir
+  });
+
+  if (check && check.existingCount > 0) {
+    const choice = await promptFileConflict(check.existing, { showApplyAll: false });
+    if (choice.action === 'cancel') return;
+    conflictMode = choice.action;
+  }
 
   downloadProgressWrap.classList.remove('hidden');
   downloadProgressBar.style.width = '0%';
@@ -741,20 +927,24 @@ async function downloadBatch(items) {
 
   try {
     const res = await window.omniPull.downloadItems({
-      items: items.map((i) => ({ url: i.url, name: i.name, type: i.type })),
+      items: payloadItems,
       folderPath: currentDownloadDir,
       referer: lastCrawledUrl,
-      throttleMode: throttleSelect.value
+      throttleMode: throttleSelect.value,
+      conflictMode
     });
 
     const folderLabel = folderNameDisplay.textContent || 'folder';
-    if (res.failed === 0 && res.succeeded > 0) {
-      const msg = `Saved ${res.succeeded} file${res.succeeded === 1 ? '' : 's'} to ${folderLabel}`;
+    const skippedNote = res.skipped > 0 ? `, skipped ${res.skipped} existing` : '';
+    if (res.failed === 0 && (res.succeeded > 0 || res.skipped > 0)) {
+      const msg = res.succeeded > 0
+        ? `Saved ${res.succeeded} file${res.succeeded === 1 ? '' : 's'} to ${folderLabel}${skippedNote}`
+        : `Skipped ${res.skipped} existing file${res.skipped === 1 ? '' : 's'} in ${folderLabel}`;
       showStatus(msg);
       showToast(msg, { type: 'success', showOpenFolder: true });
     } else if (res.succeeded > 0 && res.failed > 0) {
       const firstErr = res.errors?.[0]?.error || 'unknown error';
-      const msg = `Saved ${res.succeeded}, failed ${res.failed} (${firstErr})`;
+      const msg = `Saved ${res.succeeded}, failed ${res.failed}${skippedNote} (${firstErr})`;
       showStatus(msg, true);
       showToast(msg, { type: 'error', showOpenFolder: true });
     } else {
@@ -823,7 +1013,12 @@ function openLightbox(item) {
   lightboxUrl.textContent = item.url;
   lightboxContent.innerHTML = '';
 
-  if (item.isVideo) {
+  if (item.sourceType === 'yt-dlp') {
+    const img = document.createElement('img');
+    img.src = item.poster || '../../build/icon.svg';
+    img.alt = item.alt || item.name;
+    lightboxContent.appendChild(img);
+  } else if (item.isVideo) {
     const v = document.createElement('video');
     v.src = item.url;
     v.controls = true;
@@ -848,6 +1043,264 @@ function closeLightbox() {
   lightboxContent.classList.remove('actual-size');
   lightboxActualSize = false;
   activeLightboxItem = null;
+}
+
+// Video Queue Logic (Sequential with configurable cooldown delay)
+function addUrlsToQueue(urls, preProbedItem = null) {
+  let added = 0;
+  for (const raw of urls) {
+    const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    if (videoQueue.some((q) => q.url === normalized && q.status !== 'done')) continue;
+    videoQueue.push({
+      id: `q_${queueIdCounter++}`,
+      url: normalized,
+      title: preProbedItem?.name || normalized,
+      poster: preProbedItem?.poster || '',
+      status: 'pending',
+      statusText: 'Pending',
+      percent: 0,
+      error: '',
+      probedItem: preProbedItem && !preProbedItem.isEmbeddedYouTube ? preProbedItem : null
+    });
+    added++;
+  }
+  if (added > 0) renderQueue();
+}
+
+function renderQueue() {
+  const activeCount = videoQueue.filter((q) => q.status === 'pending' || q.status === 'probing' || q.status === 'downloading').length;
+  queueCountBadge.textContent = String(activeCount);
+  queueCountBadge.classList.toggle('hidden', activeCount === 0);
+
+  queueStartBtn.classList.toggle('hidden', isQueueRunning);
+  queueStopBtn.classList.toggle('hidden', !isQueueRunning);
+
+  if (videoQueue.length === 0) {
+    queueListEl.innerHTML = '<div class="queue-empty">No videos queued yet. Paste links above or click "+" on any YouTube video card.</div>';
+    return;
+  }
+
+  queueListEl.innerHTML = '';
+  videoQueue.forEach((entry) => {
+    const row = document.createElement('div');
+    row.className = `queue-item ${entry.status}`;
+
+    const top = document.createElement('div');
+    top.className = 'queue-item-top';
+
+    const thumb = document.createElement('img');
+    thumb.className = 'queue-thumb';
+    thumb.src = entry.poster || '../../build/icon.svg';
+    thumb.alt = '';
+
+    const info = document.createElement('div');
+    info.className = 'queue-item-info';
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'queue-item-title';
+    titleEl.textContent = entry.title;
+    titleEl.title = entry.url;
+
+    const statusEl = document.createElement('div');
+    statusEl.className = `queue-item-status ${entry.status}`;
+    statusEl.textContent = entry.statusText || entry.status;
+    if (entry.savedPath) statusEl.title = entry.savedPath;
+
+    info.appendChild(titleEl);
+    info.appendChild(statusEl);
+
+    const actions = document.createElement('div');
+    actions.className = 'queue-item-actions';
+
+    if (entry.status === 'done') {
+      const revealBtn = document.createElement('button');
+      revealBtn.className = 'icon-btn icon-btn-sm';
+      revealBtn.title = entry.savedPath ? `Reveal in Finder / Explorer: ${entry.savedPath}` : 'Open folder';
+      revealBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
+      revealBtn.addEventListener('click', () => {
+        if (entry.savedPath) window.omniPull.revealFile(entry.savedPath);
+        else window.omniPull.openFolder(currentDownloadDir);
+      });
+      actions.appendChild(revealBtn);
+    }
+
+    if (entry.status === 'error') {
+      const retryBtn = document.createElement('button');
+      retryBtn.className = 'icon-btn icon-btn-sm';
+      retryBtn.title = 'Retry';
+      retryBtn.textContent = '↻';
+      retryBtn.addEventListener('click', () => {
+        entry.status = 'pending';
+        entry.statusText = 'Pending';
+        entry.percent = 0;
+        entry.error = '';
+        renderQueue();
+      });
+      actions.appendChild(retryBtn);
+    }
+
+    if (entry.status !== 'downloading' && entry.status !== 'probing') {
+      const rmBtn = document.createElement('button');
+      rmBtn.className = 'icon-btn icon-btn-sm';
+      rmBtn.title = 'Remove';
+      rmBtn.textContent = '✕';
+      rmBtn.addEventListener('click', () => {
+        videoQueue = videoQueue.filter((q) => q.id !== entry.id);
+        renderQueue();
+      });
+      actions.appendChild(rmBtn);
+    }
+
+    top.appendChild(thumb);
+    top.appendChild(info);
+    top.appendChild(actions);
+    row.appendChild(top);
+
+    if (entry.status === 'downloading' || entry.status === 'done') {
+      const track = document.createElement('div');
+      track.className = 'queue-progress-track';
+      const fill = document.createElement('div');
+      fill.className = 'queue-progress-fill';
+      fill.style.width = `${entry.status === 'done' ? 100 : entry.percent}%`;
+      track.appendChild(fill);
+      row.appendChild(track);
+    }
+
+    queueListEl.appendChild(row);
+  });
+}
+
+async function sleepWithCountdown(seconds) {
+  for (let remaining = seconds; remaining > 0; remaining--) {
+    if (stopQueueRequested) return;
+    queueSubtitle.textContent = `Cooldown delay: next video in ${remaining}s…`;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
+async function runVideoQueue() {
+  if (isQueueRunning) return;
+  const pending = videoQueue.filter((q) => q.status === 'pending');
+  if (pending.length === 0) {
+    showToast('No pending videos in queue.', { type: 'error' });
+    return;
+  }
+
+  isQueueRunning = true;
+  stopQueueRequested = false;
+  let completedCount = 0;
+  let skippedCount = 0;
+  let failedCount = 0;
+  let queueConflictChoice = null; // Remembered choice if user checks "Apply to remaining"
+  renderQueue();
+
+  try {
+    while (!stopQueueRequested) {
+      const next = videoQueue.find((q) => q.status === 'pending');
+      if (!next) break;
+
+      try {
+        // 1. Probe metadata for exact JDownloader H.264 filename
+        if (!next.probedItem) {
+          next.status = 'probing';
+          next.statusText = 'Fetching H.264 MP4 info…';
+          queueSubtitle.textContent = `Probing ${next.url}…`;
+          renderQueue();
+          const probed = await window.omniPull.queueProbeUrl(next.url);
+          next.probedItem = probed;
+          next.title = `${probed.name}.mp4`;
+          if (probed.poster) next.poster = probed.poster;
+        }
+
+        if (stopQueueRequested) {
+          next.status = 'pending';
+          next.statusText = 'Paused';
+          break;
+        }
+
+        // 2. Check if target file already exists in destination folder
+        let conflictMode = queueConflictChoice || 'rename';
+        const existingCheck = await window.omniPull.checkExistingFiles({
+          items: [{ url: next.probedItem.url, name: next.probedItem.name, type: 'mp4' }],
+          folderPath: currentDownloadDir
+        });
+
+        if (existingCheck && existingCheck.existingCount > 0 && !queueConflictChoice) {
+          const remainingCount = videoQueue.filter((q) => q.status === 'pending' || q.id === next.id).length;
+          const choice = await promptFileConflict(existingCheck.existing, { showApplyAll: remainingCount > 1 });
+          if (choice.action === 'cancel') {
+            stopQueueRequested = true;
+            next.status = 'pending';
+            next.statusText = 'Stopped';
+            renderQueue();
+            break;
+          }
+          conflictMode = choice.action;
+          if (choice.applyAll) queueConflictChoice = choice.action;
+        }
+
+        // 3. Download sequentially (or skip if chosen)
+        next.status = 'downloading';
+        next.percent = 0;
+        next.statusText = conflictMode === 'skip' && existingCheck?.existingCount > 0 ? 'Skipping…' : 'Starting download…';
+        queueSubtitle.textContent = `Downloading ${next.title}`;
+        renderQueue();
+
+        const dlRes = await window.omniPull.queueDownloadItem({
+          queueId: next.id,
+          item: next.probedItem,
+          folderPath: currentDownloadDir,
+          conflictMode
+        });
+
+        const folderLabel = folderNameDisplay.textContent || 'folder';
+        next.status = 'done';
+        next.percent = 100;
+        next.savedPath = dlRes?.savedPath || '';
+        if (dlRes?.skipped) {
+          next.statusText = `Skipped (already in ${folderLabel})`;
+          skippedCount++;
+        } else {
+          next.statusText = `Saved to ${folderLabel} ✓`;
+          completedCount++;
+        }
+        renderQueue();
+      } catch (err) {
+        if (stopQueueRequested || err.message === 'Cancelled') {
+          next.status = 'pending';
+          next.statusText = 'Stopped';
+          renderQueue();
+          break;
+        }
+        next.status = 'error';
+        next.error = err.message;
+        next.statusText = `Failed: ${err.message}`;
+        failedCount++;
+        renderQueue();
+      }
+
+      // 4. Sequential cooldown delay before next video (skip cooldown if the item was skipped)
+      const hasMore = videoQueue.some((q) => q.status === 'pending');
+      if (hasMore && !stopQueueRequested && !next.statusText.startsWith('Skipped')) {
+        const delaySec = parseInt(queueDelaySelect.value, 10) || 10;
+        await sleepWithCountdown(delaySec);
+      }
+    }
+  } finally {
+    isQueueRunning = false;
+    queueSubtitle.textContent = 'Sequential H.264 MP4 downloads';
+    renderQueue();
+    if (completedCount > 0 || skippedCount > 0 || failedCount > 0) {
+      const parts = [];
+      if (completedCount > 0) parts.push(`saved ${completedCount}`);
+      if (skippedCount > 0) parts.push(`skipped ${skippedCount}`);
+      if (failedCount > 0) parts.push(`failed ${failedCount}`);
+      showToast(`Queue finished: ${parts.join(', ')}.`, {
+        type: failedCount === 0 ? 'success' : 'error',
+        showOpenFolder: completedCount > 0 || skippedCount > 0
+      });
+    }
+  }
 }
 
 // Status Helper

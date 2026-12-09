@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, session, nativeImage, net } 
 const path = require('path');
 const fs = require('fs');
 const { buildDomExtractionScript, mergeAndProcessMedia, IMG_EXT_REGEX, VID_EXT_REGEX } = require('./crawler');
+const { isYtDlpUrl, autoUpdateYtDlpInBackground, probeYtDlp, downloadWithYtDlp, cancelActiveYtDlpDownload } = require('./ytdlp');
 
 // Ephemeral (in-memory only) session partition — NO "persist:" prefix.
 // Any login cookies/storage are never written to disk and are wiped automatically on app quit.
@@ -173,20 +174,32 @@ async function autoScrollPage(webContents) {
   }
 }
 
-function getUniqueFilePath(folderPath, baseName, ext) {
-  const safeBase = (baseName || 'media')
+function sanitizeBaseFileName(baseName) {
+  return (baseName || 'media')
     .replace(/[<>:"/\\|?*\x00-\x1F]+/g, '_')
     .replace(/\.+$/, '')
-    .slice(0, 90) || 'media';
-  const safeExt = (ext || 'bin').replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'bin';
+    .slice(0, 180) || 'media';
+}
 
-  let candidate = path.join(folderPath, `${safeBase}.${safeExt}`);
+function getTargetFilePath(folderPath, baseName, ext, conflictMode = 'rename') {
+  const safeBase = sanitizeBaseFileName(baseName);
+  const safeExt = (ext || 'bin').replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'bin';
+  const exactPath = path.join(folderPath, `${safeBase}.${safeExt}`);
+
+  if (conflictMode === 'overwrite' || !fs.existsSync(exactPath)) {
+    return { targetFile: exactPath, exists: fs.existsSync(exactPath) };
+  }
+  if (conflictMode === 'skip') {
+    return { targetFile: exactPath, exists: true, shouldSkip: true };
+  }
+
+  let candidate = exactPath;
   let counter = 1;
   while (fs.existsSync(candidate)) {
     candidate = path.join(folderPath, `${safeBase}_${counter}.${safeExt}`);
     counter++;
   }
-  return candidate;
+  return { targetFile: candidate, exists: true };
 }
 
 // --- IPC Handlers ---
@@ -309,6 +322,17 @@ ipcMain.handle('open-folder', async (_event, folderPath) => {
   const target = folderPath || loadSettings().downloadDir;
   fs.mkdirSync(target, { recursive: true });
   await shell.openPath(target);
+  return { ok: true };
+});
+
+ipcMain.handle('reveal-file', async (_event, filePath) => {
+  if (filePath && fs.existsSync(filePath)) {
+    shell.showItemInFolder(filePath);
+    return { ok: true };
+  }
+  const fallback = loadSettings().downloadDir;
+  fs.mkdirSync(fallback, { recursive: true });
+  await shell.openPath(fallback);
   return { ok: true };
 });
 
@@ -441,6 +465,14 @@ ipcMain.handle('crawl-url', async (_event, options) => {
   }
 
   lastCrawledUrl = targetUrl;
+
+  // Fast path 1: Supported video platform URL (YouTube, Vimeo, etc.) -> probe via auto-managed yt-dlp
+  if (isYtDlpUrl(targetUrl)) {
+    const ytResult = await probeYtDlp(targetUrl, app.getPath('userData'), sendCrawlStatus);
+    lastCrawledUrl = ytResult.url;
+    return ytResult;
+  }
+
   const cleanUA = mainWindow && !mainWindow.isDestroyed()
     ? getCleanUserAgent(mainWindow.webContents)
     : 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
@@ -756,13 +788,34 @@ async function downloadMediaBuffer(url, { crawlerSession, userAgent, referer, sa
   }
 }
 
+ipcMain.handle('check-existing-files', (_event, payload) => {
+  const items = Array.isArray(payload?.items) ? payload.items : [];
+  const folderPath = payload?.folderPath || loadSettings().downloadDir;
+  const existing = [];
+
+  for (const item of items) {
+    const safeBase = sanitizeBaseFileName(item.name);
+    const safeExt = (item.type || 'bin').replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'bin';
+    const fullPath = path.join(folderPath, `${safeBase}.${safeExt}`);
+    if (fs.existsSync(fullPath)) {
+      existing.push({ name: `${safeBase}.${safeExt}`, fullPath, url: item.url });
+    }
+  }
+
+  return {
+    existingCount: existing.length,
+    existing
+  };
+});
+
 ipcMain.handle('download-items', async (_event, payload) => {
   const items = Array.isArray(payload?.items) ? payload.items : [];
   const folderPath = payload?.folderPath || loadSettings().downloadDir;
   const referer = payload?.referer || lastCrawledUrl || '';
+  const conflictMode = payload?.conflictMode || 'rename';
 
   if (items.length === 0) {
-    return { succeeded: 0, failed: 0, folderPath, savedFiles: [], errors: [] };
+    return { succeeded: 0, skipped: 0, failed: 0, folderPath, savedFiles: [], errors: [] };
   }
 
   fs.mkdirSync(folderPath, { recursive: true });
@@ -773,13 +826,30 @@ ipcMain.handle('download-items', async (_event, payload) => {
 
   let completed = 0;
   let succeeded = 0;
+  let skipped = 0;
   let failed = 0;
   const savedFiles = [];
   const errors = [];
 
   const downloadOne = async (item) => {
     try {
-      if (item.url.startsWith('data:')) {
+      if (item.sourceType === 'yt-dlp') {
+        const ytRes = await downloadWithYtDlp(item, folderPath, app.getPath('userData'), (percent) => {
+          sendDownloadProgress({
+            completed,
+            total: items.length,
+            succeeded,
+            failed,
+            percent,
+            currentName: `${item.name}.${item.type}`
+          });
+        }, conflictMode);
+        if (ytRes && typeof ytRes === 'object' && ytRes.skipped) {
+          skipped++;
+          return;
+        }
+        savedFiles.push(typeof ytRes === 'string' ? ytRes : ytRes?.savedPath || '');
+      } else if (item.url.startsWith('data:')) {
         const match = item.url.match(/^data:([^;]+)(;base64)?,(.*)$/s);
         if (!match) throw new Error('Invalid data URL');
         const isBase64 = Boolean(match[2]);
@@ -787,10 +857,23 @@ ipcMain.handle('download-items', async (_event, payload) => {
           ? Buffer.from(match[3], 'base64')
           : Buffer.from(decodeURIComponent(match[3]), 'utf8');
         const ext = getExtensionFromContentType(match[1]) || item.type || 'svg';
-        const targetFile = getUniqueFilePath(folderPath, item.name, ext);
-        await fs.promises.writeFile(targetFile, buffer);
-        savedFiles.push(targetFile);
+        const resolved = getTargetFilePath(folderPath, item.name, ext, conflictMode);
+        if (resolved.shouldSkip) {
+          skipped++;
+          return;
+        }
+        await fs.promises.writeFile(resolved.targetFile, buffer);
+        savedFiles.push(resolved.targetFile);
       } else {
+        // Fast skip check before fetching if filename with expected extension already exists
+        if (conflictMode === 'skip') {
+          const preCheck = getTargetFilePath(folderPath, item.name, item.type || 'bin', 'skip');
+          if (preCheck.shouldSkip) {
+            skipped++;
+            return;
+          }
+        }
+
         const sameSite = Boolean(referer && isSameSiteDomain(item.url, referer));
         const result = await downloadMediaBuffer(item.url, {
           crawlerSession,
@@ -806,9 +889,13 @@ ipcMain.handle('download-items', async (_event, payload) => {
 
         const detectedExt = getExtensionFromContentType(result.contentType);
         const finalExt = detectedExt || item.type || 'bin';
-        const targetFile = getUniqueFilePath(folderPath, item.name, finalExt);
-        await fs.promises.writeFile(targetFile, result.buffer);
-        savedFiles.push(targetFile);
+        const resolved = getTargetFilePath(folderPath, item.name, finalExt, conflictMode);
+        if (resolved.shouldSkip) {
+          skipped++;
+          return;
+        }
+        await fs.promises.writeFile(resolved.targetFile, result.buffer);
+        savedFiles.push(resolved.targetFile);
       }
 
       succeeded++;
@@ -848,11 +935,47 @@ ipcMain.handle('download-items', async (_event, payload) => {
 
   await Promise.all(workers);
 
-  return { succeeded, failed, folderPath, savedFiles, errors };
+  return { succeeded, skipped, failed, folderPath, savedFiles, errors };
+});
+
+ipcMain.handle('queue-probe-url', async (_event, rawUrl) => {
+  const targetUrl = normalizeTargetUrl(rawUrl);
+  const res = await probeYtDlp(targetUrl, app.getPath('userData'));
+  const videoItem = res.items?.[0];
+  if (!videoItem) throw new Error('No video found at URL');
+  return videoItem;
+});
+
+ipcMain.handle('queue-download-item', async (_event, payload) => {
+  const item = payload?.item;
+  const queueId = payload?.queueId;
+  const folderPath = payload?.folderPath || loadSettings().downloadDir;
+  const conflictMode = payload?.conflictMode || 'rename';
+  if (!item || !item.url) throw new Error('Invalid queue item');
+
+  const ytRes = await downloadWithYtDlp(item, folderPath, app.getPath('userData'), (percent) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('queue-progress', { queueId, percent });
+    }
+  }, conflictMode);
+
+  if (ytRes && typeof ytRes === 'object' && ytRes.skipped) {
+    return { savedPath: ytRes.savedPath, skipped: true };
+  }
+  return { savedPath: typeof ytRes === 'string' ? ytRes : ytRes?.savedPath || '', skipped: false };
+});
+
+ipcMain.handle('cancel-queue-download', () => {
+  return { cancelled: cancelActiveYtDlpDownload() };
 });
 
 app.whenReady().then(() => {
   createMainWindow();
+
+  // Silently ensure yt-dlp is installed and up to date (once every 24h) in the background
+  setTimeout(() => {
+    autoUpdateYtDlpInBackground(app.getPath('userData'));
+  }, 4000);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

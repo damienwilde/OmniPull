@@ -1,6 +1,6 @@
 {
   "name": "omnipull",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Cross-platform desktop app to crawl websites and extract highest-resolution images and videos.",
   "main": "src/main.js",
   "scripts": {

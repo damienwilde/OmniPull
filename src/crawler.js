@@ -264,6 +264,38 @@ function buildDomExtractionScript() {
       }
     });
 
+    // 7b. Embedded YouTube videos (iframes, youtube-nocookie, lite-youtube web components)
+    const seenYtIds = new Set();
+    const addEmbeddedYouTube = (videoId, titleHint, w, h) => {
+      if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId) || seenYtIds.has(videoId)) return;
+      seenYtIds.add(videoId);
+      media.push({
+        url: 'https://www.youtube.com/watch?v=' + videoId,
+        width: Math.round(w || 1920),
+        height: Math.round(h || 1080),
+        hintWidth: 1920,
+        alt: (titleHint || 'Embedded YouTube Video').trim().slice(0, 140),
+        sourceType: 'yt-dlp',
+        poster: 'https://i.ytimg.com/vi/' + videoId + '/hqdefault.jpg',
+        isVideoHint: true,
+        isEmbeddedYouTube: true,
+        ytVideoId: videoId
+      });
+    };
+
+    document.querySelectorAll('iframe').forEach((iframe) => {
+      const src = iframe.getAttribute('src') || iframe.getAttribute('data-src') || iframe.getAttribute('data-lazy-src') || '';
+      const m = src.match(/(?:youtube(?:-nocookie)?\\.com\\/embed\\/|youtu\\.be\\/)([a-zA-Z0-9_-]{11})/i);
+      if (m) {
+        addEmbeddedYouTube(m[1], iframe.getAttribute('title') || iframe.getAttribute('aria-label'), iframe.clientWidth, iframe.clientHeight);
+      }
+    });
+
+    document.querySelectorAll('lite-youtube[videoid], [data-youtube-id]').forEach((el) => {
+      const id = el.getAttribute('videoid') || el.getAttribute('data-youtube-id') || '';
+      addEmbeddedYouTube(id, el.getAttribute('title') || el.getAttribute('playlabel'), el.clientWidth, el.clientHeight);
+    });
+
     // 8. Inline SVG elements (skip tiny 0x0 hidden SVGs)
     document.querySelectorAll('svg').forEach((svg, idx) => {
       try {
@@ -555,8 +587,8 @@ function mergeAndProcessMedia(domItems, networkMap) {
     normalized.push({
       id: `media_${idx}`,
       url: item.url,
-      name,
-      type,
+      name: item.isEmbeddedYouTube && item.alt ? item.alt.replace(/[<>:"/\\|?*\x00-\x1F]+/g, '_').slice(0, 80) : name,
+      type: item.isEmbeddedYouTube ? 'mp4' : type,
       isVideo,
       width: item.width || 0,
       height: item.height || 0,
@@ -569,7 +601,8 @@ function mergeAndProcessMedia(domItems, networkMap) {
       canonicalKey,
       qualityScore: 0,
       isBestVariant: true,
-      variantCount: 1
+      variantCount: 1,
+      isEmbeddedYouTube: Boolean(item.isEmbeddedYouTube)
     });
   }
 
