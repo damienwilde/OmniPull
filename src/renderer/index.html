@@ -16,6 +16,14 @@
         <span class="brand-name">OmniPull</span>
       </div>
 
+      <nav class="segmented-control nav-tabs" id="app-nav-tabs" aria-label="App Sections">
+        <button type="button" class="seg-btn active" data-section="crawler">Web Crawler</button>
+        <button type="button" class="seg-btn" data-section="youtube">
+          <span>YouTube &amp; Video</span>
+          <span id="queue-count-badge" class="inline-badge hidden">0</span>
+        </button>
+      </nav>
+
       <form id="crawl-form" class="url-bar-form">
         <div class="url-input-wrap">
           <svg class="url-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -42,19 +50,6 @@
       </form>
 
       <div class="header-actions">
-        <button id="queue-drawer-btn" class="secondary-btn" title="Open Video Download Queue">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="8" y1="6" x2="21" y2="6"/>
-            <line x1="8" y1="12" x2="21" y2="12"/>
-            <line x1="8" y1="18" x2="21" y2="18"/>
-            <line x1="3" y1="6" x2="3.01" y2="6"/>
-            <line x1="3" y1="12" x2="3.01" y2="12"/>
-            <line x1="3" y1="18" x2="3.01" y2="18"/>
-          </svg>
-          <span>Queue</span>
-          <span id="queue-count-badge" class="inline-badge hidden">0</span>
-        </button>
-
         <!-- Session / Login Popover Anchor -->
         <div class="popover-anchor">
           <button id="session-menu-btn" class="icon-btn" title="Temporary Site Login & Session">
@@ -81,13 +76,24 @@
 
     <!-- Update Notification Banner -->
     <div id="update-banner" class="update-banner hidden">
-      <span id="update-banner-text">A new version of OmniPull is available.</span>
+      <div class="update-banner-left">
+        <span id="update-banner-text">A new version of OmniPull is available.</span>
+        <div id="update-progress-wrap" class="progress-wrap hidden">
+          <div class="progress-track">
+            <div id="update-progress-bar" class="progress-fill"></div>
+          </div>
+          <span id="update-progress-text" class="progress-text">0%</span>
+        </div>
+      </div>
       <div class="update-banner-actions">
-        <button id="update-download-btn" class="primary-btn">Download Update</button>
+        <button id="update-changelog-btn" class="secondary-btn">What's New</button>
+        <button id="update-download-btn" class="primary-btn">Install Update</button>
         <button id="update-dismiss-btn" class="toast-close" title="Dismiss">✕</button>
       </div>
     </div>
 
+    <!-- SECTION 1: Web Crawler -->
+    <div id="section-crawler" class="app-section">
     <!-- Single Airy Filter Bar -->
     <section class="toolbar">
       <div class="segmented-control" id="media-type-tabs">
@@ -194,7 +200,9 @@
             <div class="popover-divider"></div>
 
             <div class="popover-header-row">
-              <span class="field-label" id="app-version-label">OmniPull v1.0.0</span>
+              <button id="open-changelog-btn" class="link-btn" title="View release history & What's New">
+                <span id="app-version-label">OmniPull v1.2.0</span> · Changelog
+              </button>
               <button id="check-updates-btn" class="link-btn">Check for updates</button>
             </div>
           </div>
@@ -267,30 +275,18 @@
         </button>
       </div>
     </footer>
-  </div>
+    </div><!-- /#section-crawler -->
 
-  <!-- Video Queue Slide-Over Drawer -->
-  <div id="queue-drawer" class="queue-drawer hidden">
-    <div class="queue-backdrop" id="queue-backdrop"></div>
-    <aside class="queue-panel">
-      <div class="queue-header">
-        <div>
-          <h3>Video Queue</h3>
-          <span id="queue-subtitle" class="queue-subtitle">Sequential H.264 MP4 downloads</span>
-        </div>
-        <button id="queue-close-btn" class="icon-btn" title="Close queue">✕</button>
-      </div>
-
-      <div class="queue-add-box">
-        <textarea
-          id="queue-urls-input"
-          rows="3"
-          placeholder="Paste YouTube or video URLs (one per line)…"
-          spellcheck="false"
-        ></textarea>
-        <div class="queue-add-row">
+    <!-- SECTION 2: Dedicated YouTube & Video Workspace (yt-dlp) -->
+    <div id="section-youtube" class="app-section hidden">
+      <section class="yt-composer">
+        <div class="yt-composer-header">
+          <div>
+            <h2>YouTube &amp; Video Downloader</h2>
+            <p class="yt-composer-meta">Highest-resolution <strong>H.264 + AAC MP4</strong> (no VP9/AV1) · JDownloader naming · Auto-updating <code>yt-dlp</code></p>
+          </div>
           <label class="queue-delay-wrap">
-            <span>Delay:</span>
+            <span>Cooldown delay:</span>
             <select id="queue-delay-select" class="custom-select">
               <option value="5">5s</option>
               <option value="10" selected>10s (Recommended)</option>
@@ -298,39 +294,82 @@
               <option value="30">30s</option>
             </select>
           </label>
-          <button id="queue-add-btn" class="secondary-btn">Add Links</button>
+        </div>
+
+        <div class="yt-input-row">
+          <textarea
+            id="queue-urls-input"
+            rows="3"
+            placeholder="Paste one or more YouTube, Vimeo, Twitch, TikTok, or Loom URLs (one per line)…"
+            spellcheck="false"
+          ></textarea>
+          <div class="yt-input-actions">
+            <button id="queue-add-btn" class="secondary-btn">Add to Queue</button>
+            <button id="queue-add-start-btn" class="primary-btn">Add &amp; Start</button>
+          </div>
+        </div>
+      </section>
+
+      <main class="yt-stage">
+        <div id="queue-list" class="queue-list yt-queue-list">
+          <div class="queue-empty">No videos queued yet. Paste YouTube or video links above, or click "+" on any embedded video card from Web Crawler.</div>
+        </div>
+      </main>
+
+      <footer class="action-dock">
+        <div class="dock-left">
+          <span id="queue-subtitle" class="status-text">Ready — sequential H.264 MP4 downloads</span>
+          <span class="divider">•</span>
+          <button id="queue-clear-done-btn" class="link-btn">Clear completed</button>
+        </div>
+
+        <div class="dock-right">
+          <div class="folder-pill-group">
+            <button id="queue-choose-folder-btn" class="folder-pill" title="Click to change destination folder">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+              </svg>
+              <span id="queue-folder-name-display">OmniPull</span>
+            </button>
+            <button id="queue-open-folder-btn" class="icon-btn icon-btn-sm" title="Open destination folder in Finder / Explorer">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+                <polyline points="15 3 21 3 21 9"/>
+                <line x1="10" y1="14" x2="21" y2="3"/>
+              </svg>
+            </button>
+          </div>
+
+          <button id="queue-start-btn" class="primary-btn">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="5 3 19 12 5 21 5 3"/>
+            </svg>
+            <span>Start Queue</span>
+          </button>
+          <button id="queue-stop-btn" class="primary-btn danger hidden">Stop Queue</button>
+        </div>
+      </footer>
+    </div><!-- /#section-youtube -->
+  </div>
+
+  <!-- What's New / Changelog Modal -->
+  <div id="changelog-modal" class="conflict-modal hidden">
+    <div class="lightbox-backdrop" id="changelog-backdrop"></div>
+    <div class="changelog-dialog">
+      <div class="changelog-header">
+        <div>
+          <h3>What's New in OmniPull</h3>
+          <span id="changelog-subtitle" class="queue-subtitle">Release history &amp; updates</span>
+        </div>
+        <div class="lightbox-actions">
+          <button id="changelog-check-btn" class="secondary-btn">Check for updates</button>
+          <button id="changelog-close-btn" class="icon-btn" title="Close">✕</button>
         </div>
       </div>
-
-      <div class="queue-toolbar">
-        <button id="queue-start-btn" class="primary-btn">Start Queue</button>
-        <button id="queue-stop-btn" class="primary-btn danger hidden">Stop</button>
-        <button id="queue-clear-done-btn" class="link-btn">Clear done</button>
+      <div id="changelog-body" class="changelog-body">
+        <div class="queue-empty">Loading release history…</div>
       </div>
-
-      <div id="queue-list" class="queue-list">
-        <div class="queue-empty">No videos queued yet. Paste links above or click "+" on any YouTube video card.</div>
-      </div>
-
-      <div class="queue-footer">
-        <span class="queue-footer-label">Save to</span>
-        <div class="folder-pill-group">
-          <button id="queue-choose-folder-btn" class="folder-pill" title="Click to change destination folder">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
-            </svg>
-            <span id="queue-folder-name-display">OmniPull</span>
-          </button>
-          <button id="queue-open-folder-btn" class="icon-btn icon-btn-sm" title="Open destination folder in Finder / Explorer">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-              <polyline points="15 3 21 3 21 9"/>
-              <line x1="10" y1="14" x2="21" y2="3"/>
-            </svg>
-          </button>
-        </div>
-      </div>
-    </aside>
+    </div>
   </div>
 
   <!-- Existing File Warning Modal -->

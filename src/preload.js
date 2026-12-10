@@ -2,7 +2,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('omniPull', {
   getSettings: () => ipcRenderer.invoke('get-settings'),
+  getChangelog: () => ipcRenderer.invoke('get-changelog'),
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
+  downloadAndInstallUpdate: (payload) => ipcRenderer.invoke('download-and-install-update', payload),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   getSessionStatus: () => ipcRenderer.invoke('get-session-status'),
   clearSession: () => ipcRenderer.invoke('clear-session'),
@@ -34,5 +36,11 @@ contextBridge.exposeInMainWorld('omniPull', {
     const listener = (_event, data) => callback(data);
     ipcRenderer.on('queue-progress', listener);
     return () => ipcRenderer.removeListener('queue-progress', listener);
+  },
+
+  onUpdateDownloadProgress: (callback) => {
+    const listener = (_event, data) => callback(data);
+    ipcRenderer.on('update-download-progress', listener);
+    return () => ipcRenderer.removeListener('update-download-progress', listener);
   }
 });

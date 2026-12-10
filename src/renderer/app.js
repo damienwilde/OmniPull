@@ -39,13 +39,27 @@ const includeYtEmbedsCheckbox = document.getElementById('include-yt-embeds-check
 const autoScrollCheckbox = document.getElementById('autoscroll-checkbox');
 const throttleSelect = document.getElementById('throttle-select');
 const appVersionLabel = document.getElementById('app-version-label');
+const openChangelogBtn = document.getElementById('open-changelog-btn');
 const checkUpdatesBtn = document.getElementById('check-updates-btn');
 
 const updateBanner = document.getElementById('update-banner');
 const updateBannerText = document.getElementById('update-banner-text');
+const updateProgressWrap = document.getElementById('update-progress-wrap');
+const updateProgressBar = document.getElementById('update-progress-bar');
+const updateProgressText = document.getElementById('update-progress-text');
+const updateChangelogBtn = document.getElementById('update-changelog-btn');
 const updateDownloadBtn = document.getElementById('update-download-btn');
 const updateDismissBtn = document.getElementById('update-dismiss-btn');
-let pendingUpdateUrl = '';
+
+const changelogModal = document.getElementById('changelog-modal');
+const changelogBackdrop = document.getElementById('changelog-backdrop');
+const changelogCloseBtn = document.getElementById('changelog-close-btn');
+const changelogCheckBtn = document.getElementById('changelog-check-btn');
+const changelogSubtitle = document.getElementById('changelog-subtitle');
+const changelogBody = document.getElementById('changelog-body');
+
+let pendingUpdateInfo = null;
+let isInstallingUpdate = false;
 
 let activeMinResolution = 0;
 
@@ -104,16 +118,16 @@ const conflictSkipBtn = document.getElementById('conflict-skip-btn');
 const conflictRenameBtn = document.getElementById('conflict-rename-btn');
 const conflictOverwriteBtn = document.getElementById('conflict-overwrite-btn');
 
-// Video Queue DOM & State
-const queueDrawerBtn = document.getElementById('queue-drawer-btn');
+// App Sections & Video Queue DOM & State
+const appNavTabs = document.getElementById('app-nav-tabs');
+const sectionCrawler = document.getElementById('section-crawler');
+const sectionYoutube = document.getElementById('section-youtube');
 const queueCountBadge = document.getElementById('queue-count-badge');
-const queueDrawer = document.getElementById('queue-drawer');
-const queueBackdrop = document.getElementById('queue-backdrop');
-const queueCloseBtn = document.getElementById('queue-close-btn');
 const queueSubtitle = document.getElementById('queue-subtitle');
 const queueUrlsInput = document.getElementById('queue-urls-input');
 const queueDelaySelect = document.getElementById('queue-delay-select');
 const queueAddBtn = document.getElementById('queue-add-btn');
+const queueAddStartBtn = document.getElementById('queue-add-start-btn');
 const queueStartBtn = document.getElementById('queue-start-btn');
 const queueStopBtn = document.getElementById('queue-stop-btn');
 const queueClearDoneBtn = document.getElementById('queue-clear-done-btn');
@@ -121,6 +135,8 @@ const queueListEl = document.getElementById('queue-list');
 const queueChooseFolderBtn = document.getElementById('queue-choose-folder-btn');
 const queueFolderNameDisplay = document.getElementById('queue-folder-name-display');
 const queueOpenFolderBtn = document.getElementById('queue-open-folder-btn');
+
+let activeSection = 'crawler'; // 'crawler' | 'youtube'
 
 let videoQueue = []; // { id, url, title, name, poster, status: 'pending'|'probing'|'downloading'|'done'|'error', percent, error, probedItem }
 let isQueueRunning = false;
@@ -151,14 +167,16 @@ async function initSettings() {
 async function runUpdateCheck(silent = false) {
   if (!silent) {
     checkUpdatesBtn.textContent = 'Checking…';
+    if (changelogCheckBtn) changelogCheckBtn.textContent = 'Checking…';
   }
   const info = await window.omniPull.checkForUpdates();
   if (!silent) {
     checkUpdatesBtn.textContent = 'Check for updates';
+    if (changelogCheckBtn) changelogCheckBtn.textContent = 'Check for updates';
   }
 
   if (info.updateAvailable) {
-    pendingUpdateUrl = info.downloadUrl || info.releaseUrl;
+    pendingUpdateInfo = info;
     updateBannerText.textContent = `OmniPull v${info.latestVersion} is available (you have v${info.currentVersion}).`;
     updateBanner.classList.remove('hidden');
   } else if (!silent) {
@@ -169,6 +187,112 @@ async function runUpdateCheck(silent = false) {
       showToast(`You're up to date (v${info.currentVersion}).`, { type: 'success' });
     }
   }
+}
+
+async function installPendingUpdate(info) {
+  const target = info || pendingUpdateInfo;
+  if (!target || !target.downloadUrl || isInstallingUpdate) return;
+
+  isInstallingUpdate = true;
+  updateBanner.classList.remove('hidden');
+  updateProgressWrap.classList.remove('hidden');
+  updateProgressBar.style.width = '0%';
+  updateProgressText.textContent = '0%';
+  updateDownloadBtn.disabled = true;
+  updateDownloadBtn.textContent = 'Downloading…';
+
+  try {
+    await window.omniPull.downloadAndInstallUpdate({
+      downloadUrl: target.downloadUrl,
+      version: target.latestVersion || target.version
+    });
+    updateBannerText.textContent = `Installer opened for v${target.latestVersion || target.version}.`;
+    showToast('Update installer launched!', { type: 'success' });
+  } catch (err) {
+    showToast(`Update download failed: ${err.message}`, { type: 'error' });
+    // Offer fallback to browser download
+    window.omniPull.openExternal(target.releaseUrl || target.downloadUrl);
+  } finally {
+    isInstallingUpdate = false;
+    updateDownloadBtn.disabled = false;
+    updateDownloadBtn.textContent = 'Install Update';
+    setTimeout(() => updateProgressWrap.classList.add('hidden'), 3000);
+  }
+}
+
+async function openChangelogModal() {
+  closePopovers();
+  changelogModal.classList.remove('hidden');
+  changelogBody.innerHTML = '<div class="queue-empty">Loading release history…</div>';
+
+  const data = await window.omniPull.getChangelog();
+  changelogSubtitle.textContent = `Installed: v${data.currentVersion}`;
+  const releases = data.releases || [];
+
+  if (releases.length === 0) {
+    changelogBody.innerHTML = '<div class="queue-empty">No release notes found.</div>';
+    return;
+  }
+
+  changelogBody.innerHTML = '';
+  releases.forEach((rel) => {
+    const entry = document.createElement('div');
+    entry.className = 'changelog-entry';
+
+    const header = document.createElement('div');
+    header.className = 'changelog-entry-header';
+
+    const verGroup = document.createElement('div');
+    verGroup.className = 'changelog-version-group';
+
+    const verEl = document.createElement('span');
+    verEl.className = 'changelog-version';
+    verEl.textContent = `v${rel.version}`;
+    verGroup.appendChild(verEl);
+
+    if (rel.version === data.currentVersion) {
+      const curBadge = document.createElement('span');
+      curBadge.className = 'inline-badge';
+      curBadge.textContent = 'Installed';
+      verGroup.appendChild(curBadge);
+    }
+
+    if (rel.date) {
+      const dateEl = document.createElement('span');
+      dateEl.className = 'changelog-date';
+      dateEl.textContent = rel.date;
+      verGroup.appendChild(dateEl);
+    }
+
+    header.appendChild(verGroup);
+
+    if (rel.downloadUrl && rel.version !== data.currentVersion) {
+      const dlBtn = document.createElement('button');
+      dlBtn.className = 'secondary-btn';
+      dlBtn.textContent = 'Install';
+      dlBtn.addEventListener('click', () => {
+        changelogModal.classList.add('hidden');
+        installPendingUpdate({
+          downloadUrl: rel.downloadUrl,
+          releaseUrl: rel.releaseUrl,
+          latestVersion: rel.version
+        });
+      });
+      header.appendChild(dlBtn);
+    }
+
+    const list = document.createElement('ul');
+    list.className = 'changelog-notes';
+    (rel.notes || []).forEach((line) => {
+      const li = document.createElement('li');
+      li.textContent = line;
+      list.appendChild(li);
+    });
+
+    entry.appendChild(header);
+    entry.appendChild(list);
+    changelogBody.appendChild(entry);
+  });
 }
 
 function setDownloadFolderUI(fullPath) {
@@ -341,22 +465,44 @@ function setupEventListeners() {
     downloadBatch(toDownload);
   });
 
-  // Video Queue Drawer events
-  queueDrawerBtn.addEventListener('click', () => {
+  // Top-level App Section Switcher (Web Crawler <-> YouTube & Video)
+  const switchSection = (sectionName) => {
+    activeSection = sectionName;
     closePopovers();
-    queueDrawer.classList.remove('hidden');
-  });
-  queueBackdrop.addEventListener('click', () => queueDrawer.classList.add('hidden'));
-  queueCloseBtn.addEventListener('click', () => queueDrawer.classList.add('hidden'));
+    appNavTabs.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.section === sectionName);
+    });
+    const isYoutube = sectionName === 'youtube';
+    sectionCrawler.classList.toggle('hidden', isYoutube);
+    sectionYoutube.classList.toggle('hidden', !isYoutube);
+    crawlForm.classList.toggle('hidden', isYoutube);
+    if (isYoutube) queueUrlsInput.focus();
+  };
 
-  queueAddBtn.addEventListener('click', () => {
+  appNavTabs.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn || !btn.dataset.section) return;
+    switchSection(btn.dataset.section);
+  });
+
+  const parseAndQueueInput = () => {
     const lines = queueUrlsInput.value
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter((l) => Boolean(l));
-    if (lines.length === 0) return;
+    if (lines.length === 0) return 0;
     addUrlsToQueue(lines);
     queueUrlsInput.value = '';
+    return lines.length;
+  };
+
+  queueAddBtn.addEventListener('click', () => {
+    parseAndQueueInput();
+  });
+
+  queueAddStartBtn.addEventListener('click', () => {
+    parseAndQueueInput();
+    runVideoQueue();
   });
 
   queueStartBtn.addEventListener('click', runVideoQueue);
@@ -389,13 +535,23 @@ function setupEventListeners() {
     renderQueue();
   });
 
-  // Update banner & manual check
+  // Update banner, 1-click installer & Changelog modal
+  openChangelogBtn.addEventListener('click', openChangelogModal);
+  updateChangelogBtn.addEventListener('click', openChangelogModal);
+  changelogBackdrop.addEventListener('click', () => changelogModal.classList.add('hidden'));
+  changelogCloseBtn.addEventListener('click', () => changelogModal.classList.add('hidden'));
+  changelogCheckBtn.addEventListener('click', () => runUpdateCheck(false));
+
   checkUpdatesBtn.addEventListener('click', () => runUpdateCheck(false));
-  updateDownloadBtn.addEventListener('click', () => {
-    if (pendingUpdateUrl) window.omniPull.openExternal(pendingUpdateUrl);
-  });
+  updateDownloadBtn.addEventListener('click', () => installPendingUpdate());
   updateDismissBtn.addEventListener('click', () => {
     updateBanner.classList.add('hidden');
+  });
+
+  window.omniPull.onUpdateDownloadProgress((data) => {
+    updateProgressWrap.classList.remove('hidden');
+    updateProgressBar.style.width = `${data.percent || 0}%`;
+    updateProgressText.textContent = data.status || `${data.percent || 0}%`;
   });
 
   // Toast controls
@@ -793,7 +949,7 @@ function renderGrid() {
       addQueueBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         addUrlsToQueue([item.url], item);
-        showToast('Added video to Queue', { type: 'success' });
+        showToast('Added video to YouTube & Video Queue', { type: 'success' });
       });
       btnGroup.appendChild(addQueueBtn);
     }

@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, session, nativeImage, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { buildDomExtractionScript, mergeAndProcessMedia, IMG_EXT_REGEX, VID_EXT_REGEX } = require('./crawler');
 const { isYtDlpUrl, autoUpdateYtDlpInBackground, probeYtDlp, downloadWithYtDlp, cancelActiveYtDlpDownload } = require('./ytdlp');
 
@@ -243,6 +244,142 @@ ipcMain.handle('get-settings', () => {
   };
 });
 
+const LOCAL_CHANGELOG_FALLBACK = [
+  {
+    version: '1.2.0',
+    title: 'OmniPull v1.2.0',
+    date: '2026-12-10',
+    notes: [
+      'Dedicated YouTube & Video workspace tab (separate from Web Crawler) with full-width sequential yt-dlp queue, Add & Start button, and configurable cooldown delay (5s–30s).',
+      'In-app What\'s New / Changelog modal synced with GitHub Releases.',
+      '1-Click in-app Update Installer with live download progress for macOS and Windows.'
+    ]
+  },
+  {
+    version: '1.1.0',
+    title: 'OmniPull v1.1.0',
+    date: '2026-12-09',
+    notes: [
+      'Built-in auto-updating yt-dlp engine (macOS universal, Windows ARM64 & x64).',
+      'Strict H.264 + AAC MP4 downloads (no VP9/AV1) with JDownloader naming convention.',
+      'Embedded YouTube detection on crawled sites with an Include embedded YouTube toggle.',
+      'Sequential Video Queue drawer with configurable cooldown delay (5s–30s) and Reveal in Finder / Explorer.',
+      'Existing File Warning dialog (Skip, Keep both, or Overwrite) for both main saves and the Video Queue.',
+      'In-app Changelog and 1-click Update Installer.'
+    ]
+  },
+  {
+    version: '1.0.0',
+    title: 'OmniPull v1.0.0',
+    date: '2026-12-04',
+    notes: [
+      'Initial cross-platform Electron release for macOS (Apple Silicon & Intel) and Windows (ARM64 & x64).',
+      'Hidden Chromium crawler + live network media sniffer for high-resolution images and videos.',
+      'Smart CDN duplicate collapsing (Google, WordPress Jetpack, Cloudflare, Shopify, Next.js).',
+      'Resolution tier filters (HD / FHD / 2K / 4K+), full-size lightbox preview, and polite download throttling.'
+    ]
+  }
+];
+
+ipcMain.handle('get-changelog', async () => {
+  const currentVersion = app.getVersion();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=10`, {
+      headers: {
+        'Accept': 'application/vnd.github+json',
+        'User-Agent': `OmniPull/${currentVersion}`
+      },
+      signal: controller.signal
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const releases = await res.json();
+    if (!Array.isArray(releases) || releases.length === 0) {
+      return { currentVersion, source: 'local', releases: LOCAL_CHANGELOG_FALLBACK };
+    }
+    const formatted = releases
+      .filter((r) => !r.draft)
+      .map((r) => {
+        const version = String(r.tag_name || '').replace(/^v/i, '');
+        const rawLines = String(r.body || '')
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => l && !l.startsWith('#'));
+        const notes = rawLines.map((l) => l.replace(/^[-*•]\s*/, '').replace(/\*\*/g, ''));
+        return {
+          version,
+          title: r.name || `OmniPull v${version}`,
+          date: r.published_at ? r.published_at.slice(0, 10) : '',
+          notes: notes.length > 0 ? notes : ['Bug fixes and improvements.'],
+          downloadUrl: pickBestReleaseAsset(r.assets) || r.html_url || '',
+          releaseUrl: r.html_url || ''
+        };
+      });
+    return { currentVersion, source: 'github', releases: formatted };
+  } catch {
+    return { currentVersion, source: 'local', releases: LOCAL_CHANGELOG_FALLBACK };
+  } finally {
+    clearTimeout(timer);
+  }
+});
+
+ipcMain.handle('download-and-install-update', async (_event, payload) => {
+  const downloadUrl = payload?.downloadUrl;
+  const version = String(payload?.version || 'latest').replace(/[^a-zA-Z0-9._-]/g, '');
+  if (!downloadUrl || !/^https:\/\/(github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)\//i.test(downloadUrl)) {
+    throw new Error('Invalid update download URL.');
+  }
+
+  const updateDir = path.join(os.tmpdir(), 'omnipull-updates');
+  fs.mkdirSync(updateDir, { recursive: true });
+  const rawName = decodeURIComponent(new URL(downloadUrl).pathname.split('/').pop() || `OmniPull-${version}`);
+  const safeName = sanitizeBaseFileName(rawName.replace(/\.[^.]+$/, ''));
+  const ext = (rawName.match(/\.([a-zA-Z0-9]+)$/)?.[1] || (process.platform === 'darwin' ? 'dmg' : 'exe')).toLowerCase();
+  const destPath = path.join(updateDir, `${safeName}.${ext}`);
+
+  const sendUpdateProgress = (data) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('update-download-progress', data);
+    }
+  };
+
+  sendUpdateProgress({ percent: 0, status: 'Connecting…' });
+
+  const response = await fetch(downloadUrl, {
+    redirect: 'follow',
+    headers: { 'User-Agent': `OmniPull/${app.getVersion()}` }
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to download update (HTTP ${response.status})`);
+  }
+
+  const totalBytes = parseInt(response.headers.get('content-length') || '0', 10) || 0;
+  let receivedBytes = 0;
+  const fileStream = fs.createWriteStream(destPath);
+
+  const reader = response.body.getReader();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      fileStream.write(Buffer.from(value));
+      receivedBytes += value.length;
+      const percent = totalBytes > 0 ? Math.min(100, Math.round((receivedBytes / totalBytes) * 100)) : 0;
+      sendUpdateProgress({ percent, receivedBytes, totalBytes, status: totalBytes > 0 ? `Downloading update… ${percent}%` : 'Downloading update…' });
+    }
+  } finally {
+    await new Promise((resolve) => fileStream.end(resolve));
+  }
+
+  sendUpdateProgress({ percent: 100, status: 'Opening installer…' });
+  const openErr = await shell.openPath(destPath);
+  if (openErr) {
+    shell.showItemInFolder(destPath);
+  }
+  return { ok: true, destPath };
+});
+
 ipcMain.handle('check-for-updates', async () => {
   const currentVersion = app.getVersion();
   const controller = new AbortController();
@@ -268,7 +405,8 @@ ipcMain.handle('check-for-updates', async () => {
       latestVersion,
       updateAvailable,
       downloadUrl,
-      releaseUrl: release.html_url || `https://github.com/${GITHUB_REPO}/releases/latest`
+      releaseUrl: release.html_url || `https://github.com/${GITHUB_REPO}/releases/latest`,
+      releaseNotes: release.body || ''
     };
   } catch (err) {
     return { currentVersion, updateAvailable: false, error: err.message };
